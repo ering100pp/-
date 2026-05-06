@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ガチャカウンター</title>
+<style>
+  body {
+    background: #0d0b1a;
+    color: #eee;
+    font-family: 'Segoe UI', sans-serif;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 24px 16px;
+  }
+  h1 { text-align: center; font-size: 20px; color: #c8a84b; margin-bottom: 24px; }
+
+  .summary {
+    display: flex; gap: 10px; margin-bottom: 20px;
+  }
+  .stat {
+    flex: 1; background: #181530;
+    border: 1px solid #2a2550; border-radius: 10px;
+    padding: 12px 8px; text-align: center;
+  }
+  .stat-label { font-size: 11px; color: #888; margin-bottom: 4px; }
+  .stat-val { font-size: 24px; font-weight: bold; color: #c8a84b; }
+  .stat-val.blue { color: #5ee8d8; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    font-size: 12px; color: #888;
+    padding: 6px 8px; border-bottom: 1px solid #2a2550;
+    text-align: center;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 10px 8px; border-bottom: 1px solid #1e1c35;
+    text-align: center; font-size: 14px;
+  }
+  td:first-child { text-align: left; font-weight: bold; }
+
+  .prob { font-size: 13px; color: #aaa; }
+
+  .ctrl { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .btn {
+    width: 36px; height: 36px; border-radius: 7px;
+    border: 1px solid #3a3560; background: #1e1c35;
+    color: #eee; font-size: 18px; cursor: pointer;
+  }
+  .btn:hover { background: #2e2a55; }
+  .btn:active { transform: scale(.9); box-shadow: 0 0 8px #5ee8d8; }
+  .btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  .num { font-size: 18px; font-weight: bold; min-width: 28px; }
+
+  .shard-row td {
+    background: #111028;
+    font-size: 12px;
+    color: #5ee8d8;
+    padding: 6px 8px;
+  }
+  .shard-row td:first-child { padding-left: 20px; }
+
+  .reset {
+    display: block; width: 100%; margin-top: 18px;
+    padding: 11px; border-radius: 9px;
+    border: 1px solid #3a3560; background: transparent;
+    color: #888; font-size: 14px; cursor: pointer;
+  }
+  .reset:hover { background: #1e1c35; color: #ccc; }
+</style>
+</head>
+<body>
+
+<h1>ガチャ結果カウンター</h1>
+
+<div class="summary">
+  <div class="stat">
+    <div class="stat-label">総ガチャ数</div>
+    <div class="stat-val" id="total">0</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">1回あたり平均欠片</div>
+    <div class="stat-val blue" id="avg">—</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">総欠片数</div>
+    <div class="stat-val blue" id="totalShards">0</div>
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>名前</th>
+      <th>欠片</th>
+      <th>確率</th>
+      <th>カウント</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+
+<button class="reset" onclick="resetAll()">リセット</button>
+
+<script>
+const ROWS = [
+  { name: '1等賞', shards: 4, variable: false },
+  { name: '2等賞', shards: 2, variable: false },
+  { name: 'ラッキー賞', shards: 1, variable: true },
+  { name: '3等賞', shards: 1, variable: true },
+  { name: '参加賞', shards: 1, variable: false },
+  { name: 'ハズレ', shards: 0, variable: false },
+];
+
+const counts = new Array(ROWS.length).fill(0);
+const extras = new Array(ROWS.length).fill(0);
+
+/* ===== 保存 ===== */
+function save() {
+  localStorage.setItem('gacha_counts', JSON.stringify(counts));
+  localStorage.setItem('gacha_extras', JSON.stringify(extras));
+}
+
+function load() {
+  const c = JSON.parse(localStorage.getItem('gacha_counts'));
+  const e = JSON.parse(localStorage.getItem('gacha_extras'));
+  if (c) counts.splice(0, counts.length, ...c);
+  if (e) extras.splice(0, extras.length, ...e);
+}
+
+/* ===== 描画 ===== */
+function render() {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const totalShards = ROWS.reduce((s, r, i) => s + r.shards * counts[i] + extras[i], 0);
+  const avg = total > 0
+    ? (totalShards / total).toFixed(2).replace(/\.00$/, '')
+    : '—';
+
+  document.getElementById('total').textContent = total;
+  document.getElementById('totalShards').textContent = totalShards;
+  document.getElementById('avg').textContent = avg;
+
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+
+  ROWS.forEach((r, i) => {
+    const prob = total > 0 ? (counts[i] / total * 100).toFixed(1) + '%' : '—';
+    const shardsDisplay = r.variable ? '1〜2' : r.shards;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${r.name}</td>
+      <td>${shardsDisplay}</td>
+      <td class="prob">${prob}</td>
+      <td>
+        <div class="ctrl">
+          <button class="btn" onclick="add(${i}, -1)" ${counts[i] === 0 ? 'disabled' : ''}>−</button>
+          <span class="num">${counts[i]}</span>
+          <button class="btn" onclick="add(${i}, 1)">＋</button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+
+    if (r.variable) {
+      const tr2 = document.createElement('tr');
+      tr2.className = 'shard-row';
+      tr2.innerHTML = `
+        <td>🔮 追加欠片</td>
+        <td>+${extras[i]} / ${counts[i]}</td>
+        <td></td>
+        <td>
+          <div class="ctrl">
+            <button class="btn" onclick="addExtra(${i}, -1)" ${extras[i] === 0 ? 'disabled' : ''}>−</button>
+            <span class="num">${extras[i]}</span>
+            <button class="btn" onclick="addExtra(${i}, 1)" ${extras[i] >= counts[i] ? 'disabled' : ''}>＋</button>
+          </div>
+        </td>
+      `;
+      tbody.appendChild(tr2);
+    }
+  });
+}
+
+/* ===== 操作 ===== */
+function add(i, d) {
+  counts[i] = Math.max(0, counts[i] + d);
+  extras[i] = Math.min(extras[i], counts[i]);
+  save();
+  render();
+}
+
+function addExtra(i, d) {
+  extras[i] = Math.min(counts[i], Math.max(0, extras[i] + d));
+  save();
+  render();
+}
+
+function resetAll() {
+  if (!confirm('本当にリセットする？')) return;
+  counts.fill(0);
+  extras.fill(0);
+  save();
+  render();
+}
+
+/* ===== 初期化 ===== */
+load();
+render();
+</script>
+</body>
+</html>
